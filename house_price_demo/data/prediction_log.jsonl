@@ -1,0 +1,5 @@
+{"ts": "2026-03-06T08:53:28.298129+00:00", "inputs": {"beds": 3.0, "baths": 2.0, "size": 0.0, "lot_size": 0.0, "zip_code": 0.0, "lot_size_units_sqft": 0.0}, "prediction": 511331.7266666667}
+{"ts": "2026-03-06T08:54:46.857549+00:00", "inputs": {"beds": 1.0, "baths": 0.0, "size": 0.0, "lot_size": 0.0, "zip_code": 0.0, "lot_size_units_sqft": 0.0}, "prediction": 409155.6666666667}
+{"ts": "2026-03-06T08:54:49.763364+00:00", "inputs": {"beds": 4.0, "baths": 0.0, "size": 0.0, "lot_size": 0.0, "zip_code": 0.0, "lot_size_units_sqft": 0.0}, "prediction": 520694.9}
+{"ts": "2026-03-06T08:54:53.076961+00:00", "inputs": {"beds": 4.0, "baths": 3.0, "size": 0.0, "lot_size": 0.0, "zip_code": 0.0, "lot_size_units_sqft": 0.0}, "prediction": 511164.7266666667}
+{"ts": "2026-03-06T08:54:56.138132+00:00", "inputs": {"beds": 4.0, "baths": 4.0, "size": 0.0, "lot_size": 0.0, "zip_code": 0.0, "lot_size_units_sqft": 0.0}, "prediction": 509921.3933333333}
