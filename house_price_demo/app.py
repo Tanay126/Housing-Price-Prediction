@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import os
 
 import pandas as pd
+import requests
 import streamlit as st
 
+from ml.governance_llm import LLMGovernanceConfig, generate_governance_note
 from ml.model import (
     coerce_numeric,
     load_model,
@@ -44,6 +47,33 @@ def read_jsonl(path: Path, limit: int | None = None) -> list[dict]:
     return records
 
 
+def ollama_health(base_url: str, model_name: str) -> tuple[bool, str | None, bool | None]:
+    """
+    Returns: (reachable, version, model_present)
+    model_present is None if tags endpoint couldn't be queried.
+    """
+    base = base_url.rstrip("/")
+    try:
+        v = requests.get(f"{base}/api/version", timeout=1.5)
+        v.raise_for_status()
+        version = (v.json() or {}).get("version")
+        if not isinstance(version, str):
+            version = "unknown"
+    except Exception:
+        return False, None, None
+
+    try:
+        tags = requests.get(f"{base}/api/tags", timeout=2.5)
+        tags.raise_for_status()
+        models = (tags.json() or {}).get("models", [])
+        names = {m.get("name") for m in models if isinstance(m, dict)}
+        model_present = model_name in names
+    except Exception:
+        model_present = None
+
+    return True, version, model_present
+
+
 st.set_page_config(page_title="House Price ML Demo", layout="wide", initial_sidebar_state="expanded")
 
 # Custom CSS: warm editorial look
@@ -63,9 +93,26 @@ st.markdown(
         font-weight: 500;
         padding: 0.6rem 1.2rem;
         border-radius: 10px;
-        background: #f5f0eb;
+        background: #e8ddd2 !important;
+        border: 1px solid #d9cabc !important;
+        color: #2d4a3e !important;
     }
     .stTabs [aria-selected="true"] { background: #2d4a3e !important; color: #f5f0eb !important; }
+    .stTabs [data-baseweb="tab"]:hover { background: #dfd1c4 !important; border-color: #cdb9a8 !important; }
+
+    /* Non-primary buttons (download, etc.) */
+    .stButton button[kind="secondary"], .stDownloadButton button, .stDownloadButton button[kind="secondary"] {
+        background: #e8ddd2 !important;
+        color: #2d4a3e !important;
+        border: 1px solid #d9cabc !important;
+        border-radius: 10px !important;
+        font-weight: 600 !important;
+    }
+    .stButton button[kind="secondary"]:hover, .stDownloadButton button:hover {
+        background: #dfd1c4 !important;
+        border-color: #cdb9a8 !important;
+    }
+
     div[data-testid="stSidebar"] {
         background: linear-gradient(180deg, #2d4a3e 0%, #1e3329 100%);
     }
@@ -112,11 +159,37 @@ with st.sidebar:
     st.caption("Load your trained house price model.")
     model_path = st.text_input("Path to .pkl", value=str(DEFAULT_MODEL_PATH), label_visibility="collapsed")
     load_clicked = st.button("Load model", type="primary")
+    st.divider()
+    st.markdown("### Governance (LLM)")
+    st.caption("Required: every prediction must include a governance note (local LLM, no external API).")
+    gov_api_base = st.text_input("Local LLM URL", value="http://localhost:11434")
+    gov_model = st.text_input("Local model (Ollama)", value="gemma2:2b")
+    ok, version, model_present = ollama_health(gov_api_base, gov_model)
+    if ok:
+        st.success(f"Ollama is running (v{version}).")
+        if model_present is True:
+            st.caption("Model is installed locally.")
+        elif model_present is False:
+            st.warning("Model not found locally.")
+            st.code(f"ollama pull {gov_model}\nollama run {gov_model}", language="bash")
+        else:
+            st.caption("Could not verify local models list.")
+    else:
+        st.error("Ollama is not reachable at that URL.")
+        st.code(
+            "1) Install Ollama: https://ollama.com\n"
+            "2) Start server: ollama serve\n"
+            f"3) Pull model: ollama pull {gov_model}\n"
+            f"4) Run once: ollama run {gov_model}",
+            language="bash",
+        )
 
 if "bundle" not in st.session_state:
     st.session_state.bundle = None
 if "history" not in st.session_state:
     st.session_state.history = []
+if "last_governance_note" not in st.session_state:
+    st.session_state.last_governance_note = None
 
 bundle = st.session_state.bundle
 if load_clicked or (bundle is None and Path(model_path).exists()):
@@ -156,18 +229,54 @@ with tab_predict:
 
     if run:
         try:
+            ok, _, model_present = ollama_health(gov_api_base, gov_model)
+            if not ok:
+                st.error(
+                    f"LLM governance failed: Ollama is not reachable at `{gov_api_base}`. "
+                    "Start Ollama (`ollama serve`) and try again."
+                )
+                st.stop()
+            if model_present is False:
+                st.error(f"LLM governance failed: model `{gov_model}` is not installed locally.")
+                st.stop()
+
             y = predict_one(bundle, inputs)
+
+            with st.spinner("Generating governance note (local LLM)…"):
+                governance_note = generate_governance_note(
+                    config=LLMGovernanceConfig(
+                        provider="ollama_local",
+                        api_base_url=gov_api_base.strip(),
+                        model=gov_model.strip(),
+                        timeout_s=20.0,
+                    ),
+                    model_type=type(bundle.model).__name__,
+                    feature_values=inputs,
+                    predicted_price=y,
+                )
+
             st.markdown(
                 f'<div class="metric-card"><div class="label">Predicted price</div><div class="value">${y:,.0f}</div></div>',
                 unsafe_allow_html=True,
             )
 
-            record = {"ts": utc_now_iso(), "inputs": inputs, "prediction": y}
+            record = {
+                "ts": utc_now_iso(),
+                "inputs": inputs,
+                "prediction": y,
+                "governance_note": governance_note,
+            }
             st.session_state.history.insert(0, record)
             st.session_state.history = st.session_state.history[:25]
             append_jsonl(PRED_LOG_PATH, record)
+
+            st.session_state.last_governance_note = governance_note
         except Exception as e:
             st.error(str(e))
+
+    if st.session_state.last_governance_note:
+        with st.expander("Governance note (LLM)", expanded=True):
+            st.markdown(st.session_state.last_governance_note)
 
     st.divider()
     st.subheader("Feedback")
