@@ -61,3 +61,13 @@ streamlit run app.py
 - `data/prediction_log.jsonl`: append-only predictions log (timestamp + inputs + output)
 - `data/feedback.jsonl`: append-only feedback log (timestamp + inputs + predicted + actual + notes)
 
+## Deploy to Streamlit Community Cloud
+
+1. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with GitHub.
+2. Click **New app** → choose repo `Tanay126/Housing-Price-Prediction`, branch `main`.
+3. Set **Main file path** to: `house_price_demo/app.py`
+4. Click **Advanced settings** → add secret:
+   - Name: `GEMINI_API_KEY`
+   - Value: your Gemini API key (from [aistudio.google.com/apikey](https://aistudio.google.com/apikey))
+5. Click **Deploy**. Your app will be live at `https://<your-app-name>.streamlit.app`
+

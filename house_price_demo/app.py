@@ -168,11 +168,17 @@ st.markdown(
 # Sidebar: Gemini API key (default) + optional ML model
 with st.sidebar:
     st.markdown("### 🔑 API & model")
+    # Prefer Streamlit secrets (deployed) or env, then user input
+    _default_key = ""
+    try:
+        _default_key = st.secrets.get("GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", GEMINI_API_KEY) or ""
+    except Exception:
+        _default_key = os.environ.get("GEMINI_API_KEY", GEMINI_API_KEY) or ""
     api_key = st.text_input(
         "Gemini API key",
-        value=os.environ.get("GEMINI_API_KEY", GEMINI_API_KEY),
+        value=_default_key,
         type="password",
-        help="Set GEMINI_API_KEY in your environment or .env file.",
+        help="Set GEMINI_API_KEY in secrets (deployed) or .env (local).",
     )
     gemini_ok = bool(api_key and api_key.strip())
     if gemini_ok:
